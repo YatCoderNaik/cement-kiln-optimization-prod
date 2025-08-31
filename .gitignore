@@ -1,0 +1,122 @@
+# Cement Kiln Optimization - Production Ready
+# .gitignore for complete project structure
+
+# ===== ENVIRONMENT & SECRETS =====
+.env
+.env.local
+.env.production
+.env.development
+*.secret
+*.key
+*.pem
+credentials.json
+
+# ===== NODE.JS / FRONTEND =====
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm
+.yarn/
+build/
+dist/
+.cache/
+
+# ===== PYTHON / BACKEND =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.dmypy.json
+dmyc.json
+
+# ===== DATABASE & DATA =====
+*.db
+*.sqlite
+*.sqlite3
+data/
+logs/
+*.log
+migrations/
+
+# ===== DOCKER & KUBERNETES =====
+# Include Docker files but exclude temporary files
+!Dockerfile*
+!*.yaml
+!*.yml
+.dockerignore
+
+# ===== ML & AI =====
+models/
+*.pkl
+*.joblib
+*.h5
+*.pb
+*.ckpt
+*.pth
+checkpoints/
+tensorboard_logs/
+
+# ===== IDE & EDITOR =====
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ===== BUILD & DEPLOYMENT =====
+*.tar.gz
+*.zip
+build-artifacts/
+deploy-temp/
+
+# ===== GOOGLE CLOUD =====
+# Keep config files but exclude keys
+!gcp-setup.sh
+!*.env.sh
+service-account*.json
+gcloud-key*.json
+
+# ===== TEMPORARY FILES =====
+tmp/
+temp/
+*.tmp
+*.bak
+*.backup
+
+# ===== DOCUMENTATION =====
+# Include all documentation
+!docs/
+!README.md
+!*.md
+
+# ===== SPECIFIC PROJECT FILES =====
+# Backend
+!backend/requirements*.txt
+!backend/.env.template
+!backend/app/
+!backend/config/
+!backend/docker/
+
+# Frontend  
+!frontend/src/
+!frontend/package.json
+!frontend/tsconfig.json
+!frontend/docker/
+
+# Deployment
+!deployment/
+!k8s/
+!kubernetes/

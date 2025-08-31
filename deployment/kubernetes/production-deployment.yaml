@@ -1,0 +1,436 @@
+# Production Kubernetes Deployment for Cement Kiln Optimization
+# Optimized for Google Cloud Hackathon - Cloud Native Architecture
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kiln-app
+  labels:
+    app: kiln-optimization
+    environment: production
+    hackathon: google-cloud-2024
+---
+# PostgreSQL Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-config
+  namespace: kiln-app
+  labels:
+    component: database
+data:
+  POSTGRES_DB: "kiln_optimization"
+  POSTGRES_USER: "kiln_user"  
+  POSTGRES_PASSWORD: "kiln_secure_password_prod"
+  PGDATA: "/var/lib/postgresql/data/pgdata"
+---
+# Application Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kiln-app-config
+  namespace: kiln-app
+  labels:
+    component: application
+data:
+  ENVIRONMENT: "production"
+  LOG_LEVEL: "INFO"
+  CORS_ORIGINS: "*"
+  WEBSOCKET_PING_INTERVAL: "30"
+  WEBSOCKET_PING_TIMEOUT: "90"
+  VERTEX_AI_REGION: "asia-south1"
+  VERTEX_AI_ENDPOINT: "kiln-sac-endpoint"
+---
+# Database Credentials Secret
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db-credentials
+  namespace: kiln-app
+  labels:
+    component: database
+type: Opaque
+data:
+  # Base64 encoded values for production
+  DB_USER: a2lsbl91c2Vy                    # kiln_user
+  DB_PASS: a2lsbl9zZWN1cmVfcGFzc3dvcmRfcHJvZA==  # kiln_secure_password_prod
+  DB_NAME: a2lsbl9vcHRpbWl6YXRpb24=         # kiln_optimization
+  DB_HOST: cG9zdGdyZXMtc2VydmljZQ==         # postgres-service
+---
+# PostgreSQL Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: kiln-app
+  labels:
+    app: postgres
+    component: database
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # Use Recreate for database to avoid data corruption
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+        component: database
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:15-alpine
+        ports:
+        - containerPort: 5432
+          name: postgres
+        env:
+        - name: POSTGRES_DB
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_DB
+        - name: POSTGRES_USER
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_USER
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: POSTGRES_PASSWORD
+        - name: PGDATA
+          valueFrom:
+            configMapKeyRef:
+              name: postgres-config
+              key: PGDATA
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        volumeMounts:
+        - name: postgres-storage
+          mountPath: /var/lib/postgresql/data
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - kiln_user
+            - -d
+            - kiln_optimization
+          initialDelaySeconds: 120
+          periodSeconds: 60
+          timeoutSeconds: 30
+          failureThreshold: 3
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - kiln_user
+            - -d
+            - kiln_optimization
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+      volumes:
+      - name: postgres-storage
+        emptyDir: {}  # Use persistent volume in production
+---
+# PostgreSQL Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-service
+  namespace: kiln-app
+  labels:
+    app: postgres
+    component: database
+spec:
+  type: ClusterIP
+  ports:
+  - port: 5432
+    targetPort: 5432
+    protocol: TCP
+    name: postgres
+  selector:
+    app: postgres
+---
+# Backend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kiln-backend
+  namespace: kiln-app
+  labels:
+    app: kiln-backend
+    tier: backend
+    component: api
+spec:
+  replicas: 2  # Multiple replicas for production
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0  # Ensure zero downtime
+  selector:
+    matchLabels:
+      app: kiln-backend
+      tier: backend
+  template:
+    metadata:
+      labels:
+        app: kiln-backend
+        tier: backend
+        component: api
+    spec:
+      containers:
+      - name: kiln-backend
+        image: asia-south1-docker.pkg.dev/cement-kiln-optimizer/kiln-repo/kiln-backend:latest
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: DB_HOST
+          valueFrom:
+            secretKeyRef:
+              name: db-credentials
+              key: DB_HOST
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: db-credentials
+              key: DB_USER
+        - name: DB_PASS
+          valueFrom:
+            secretKeyRef:
+              name: db-credentials
+              key: DB_PASS
+        - name: DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: db-credentials
+              key: DB_NAME
+        - name: DATABASE_URL
+          value: "postgresql://$(DB_USER):$(DB_PASS)@$(DB_HOST):5432/$(DB_NAME)"
+        - name: ENVIRONMENT
+          valueFrom:
+            configMapKeyRef:
+              name: kiln-app-config
+              key: ENVIRONMENT
+        - name: LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: kiln-app-config
+              key: LOG_LEVEL
+        - name: VERTEX_AI_REGION
+          valueFrom:
+            configMapKeyRef:
+              name: kiln-app-config
+              key: VERTEX_AI_REGION
+        - name: VERTEX_AI_ENDPOINT
+          valueFrom:
+            configMapKeyRef:
+              name: kiln-app-config
+              key: VERTEX_AI_ENDPOINT
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 180
+          periodSeconds: 60
+          timeoutSeconds: 30
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /ping
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        startupProbe:
+          httpGet:
+            path: /ping
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30
+---
+# Backend Service  
+apiVersion: v1
+kind: Service
+metadata:
+  name: kiln-backend-service
+  namespace: kiln-app
+  labels:
+    app: kiln-backend
+    tier: backend
+    component: api
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8000
+    targetPort: 8000
+    protocol: TCP
+    name: http
+  selector:
+    app: kiln-backend
+    tier: backend
+---
+# Frontend Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kiln-frontend
+  namespace: kiln-app
+  labels:
+    app: kiln-frontend
+    tier: frontend
+    component: ui
+spec:
+  replicas: 2  # Multiple replicas for production
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0  # Ensure zero downtime
+  selector:
+    matchLabels:
+      app: kiln-frontend
+      tier: frontend
+  template:
+    metadata:
+      labels:
+        app: kiln-frontend
+        tier: frontend
+        component: ui
+    spec:
+      containers:
+      - name: kiln-frontend
+        image: asia-south1-docker.pkg.dev/cement-kiln-optimizer/kiln-repo/kiln-frontend:latest
+        ports:
+        - containerPort: 80
+          name: http
+        env:
+        - name: REACT_APP_API_URL
+          value: ""  # Use relative URLs for nginx proxying
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 60
+          periodSeconds: 60
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 3
+---
+# Frontend Service (LoadBalancer for direct access)
+apiVersion: v1
+kind: Service
+metadata:
+  name: kiln-frontend-service
+  namespace: kiln-app
+  labels:
+    app: kiln-frontend
+    tier: frontend
+    component: ui
+  annotations:
+    cloud.google.com/load-balancer-type: "External"
+spec:
+  type: LoadBalancer
+  ports:
+  - port: 80
+    targetPort: 80
+    protocol: TCP
+    name: http
+  selector:
+    app: kiln-frontend
+    tier: frontend
+---
+# Horizontal Pod Autoscaler for Backend
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: kiln-backend-hpa
+  namespace: kiln-app
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: kiln-backend
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+---
+# Network Policy for Security
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kiln-app-network-policy
+  namespace: kiln-app
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: kiln-app
+    - podSelector: {}
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kiln-app
+    - podSelector: {}
+  # Allow egress to Google Cloud services
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 80
